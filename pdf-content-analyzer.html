@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PDF Content Analyzer</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+    <style>
+        body {
+            font-family: monospace;
+            max-width: 1400px;
+            margin: 20px auto;
+            padding: 20px;
+            background: #1e1e1e;
+            color: #d4d4d4;
+        }
+        .container {
+            background: #252526;
+            padding: 20px;
+            border-radius: 8px;
+        }
+        h1, h2 { color: #569cd6; }
+        .controls {
+            margin: 20px 0;
+            padding: 15px;
+            background: #2d2d30;
+            border-radius: 4px;
+        }
+        .pdf-analysis {
+            margin: 20px 0;
+            padding: 20px;
+            background: #2d2d30;
+            border-radius: 8px;
+            border: 1px solid #3e3e42;
+        }
+        .line-item {
+            margin: 5px 0;
+            padding: 8px;
+            background: #1e1e1e;
+            border-radius: 4px;
+            font-size: 14px;
+        }
+        .line-item:hover {
+            background: #37373d;
+        }
+        .position-info {
+            color: #858585;
+            font-size: 12px;
+        }
+        .top-section { background: #2d3142; }
+        .middle-section { background: #2d2d30; }
+        .bottom-section { background: #3c2d2d; }
+        .field-match {
+            display: inline-block;
+            padding: 2px 6px;
+            margin: 0 4px;
+            border-radius: 3px;
+            font-size: 11px;
+        }
+        .vendor-match { background: #4ec9b0; color: #000; }
+        .invoice-match { background: #569cd6; color: #000; }
+        .date-match { background: #c586c0; color: #000; }
+        .total-match { background: #ce9178; color: #000; }
+        .pattern-analysis {
+            margin-top: 20px;
+            padding: 15px;
+            background: #1e1e1e;
+            border-radius: 4px;
+        }
+        pre {
+            white-space: pre-wrap;
+            word-wrap: break-word;
+        }
+        .highlight {
+            background: #515151;
+            padding: 1px 4px;
+            border-radius: 2px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>PDF Content Analyzer</h1>
+        <div class="controls">
+            <input type="file" id="fileInput" accept=".pdf">
+            <button onclick="analyzePDF()">Analyze PDF Content</button>
+        </div>
+        <div id="results"></div>
+    </div>
+
+    <script>
+        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+        async function analyzePDF() {
+            const fileInput = document.getElementById('fileInput');
+            const file = fileInput.files[0];
+            if (!file) return;
+
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '<h2>Analyzing ' + file.name + '...</h2>';
+
+            try {
+                const arrayBuffer = await file.arrayBuffer();
+                const pdf = await pdfjsLib.getDocument(arrayBuffer).promise;
+                
+                // Extract all text with positions
+                const allText = [];
+                
+                for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
+                    const page = await pdf.getPage(pageNum);
+                    const viewport = page.getViewport({ scale: 1.0 });
+                    const textContent = await page.getTextContent();
+                    
+                    textContent.items.forEach(item => {
+                        if (item.str && item.str.trim()) {
+                            allText.push({
+                                text: item.str,
+                                x: Math.round(item.transform[4]),
+                                y: Math.round(viewport.height - item.transform[5]),
+                                normalizedY: (viewport.height - item.transform[5]) / viewport.height,
+                                page: pageNum
+                            });
+                        }
+                    });
+                }
+
+                // Group into lines
+                const lines = groupIntoLines(allText);
+                
+                // Analyze content
+                analyzeContent(lines, file.name, resultsDiv);
+                
+            } catch (error) {
+                resultsDiv.innerHTML = '<p style="color: #f48771;">Error: ' + error.message + '</p>';
+            }
+        }
+
+        function groupIntoLines(items) {
+            const lines = [];
+            const lineMap = new Map();
+            
+            items.forEach(item => {
+                const lineY = Math.round(item.y / 5) * 5;
+                if (!lineMap.has(lineY)) {
+                    lineMap.set(lineY, []);
+                }
+                lineMap.get(lineY).push(item);
+            });
+            
+            Array.from(lineMap.entries())
+                .sort((a, b) => a[0] - b[0])
+                .forEach(([y, items]) => {
+                    items.sort((a, b) => a.x - b.x);
+                    lines.push({
+                        y: y,
+                        normalizedY: items[0].normalizedY,
+                        text: items.map(i => i.text).join(' '),
+                        items: items
+                    });
+                });
+            
+            return lines;
+        }
+
+        function analyzeContent(lines, fileName, resultsDiv) {
+            let html = `<div class="pdf-analysis">`;
+            html += `<h2>${fileName}</h2>`;
+            
+            // Pattern detection
+            const patterns = {
+                vendor: [
+                    /\b(Inc\.?|LLC|Ltd\.?|Corp\.?|Corporation|Company|Co\.?|Services|Solutions|Group|Partners|Associates|Insurance|Agency|Automotive|Auto|Motors|Garage|Shop|Center|Clinic|Medical|Health)\b/i,
+                    /^[A-Z][a-zA-Z]+(\s+(&|and|AND)\s+)?[A-Z][a-zA-Z]+/
+                ],
+                invoice: [
+                    /(Invoice|Order|Receipt|Transaction|Reference|Claim|Payment|Check)\s*(Number|No\.?|#|ID)?\s*:?\s*([A-Z0-9][-A-Z0-9\/]*)/i,
+                    /\b([A-Z]{2,3}-\d{3,})\b/,
+                    /\b([A-Z0-9]{3,}[-\/]?[A-Z0-9]+)\b/
+                ],
+                date: [
+                    /\b(\d{1,2}[-\/\.]\d{1,2}[-\/\.]\d{2,4})\b/,
+                    /\b(\d{4}[-\/\.]\d{1,2}[-\/\.]\d{1,2})\b/,
+                    /\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{1,2},?\s+\d{4}\b/i
+                ],
+                total: [
+                    /\$\s*([\d,]+\.?\d{0,2})/,
+                    /(TOTAL|Total|AMOUNT|Amount|PAID|Paid|Balance|DUE|Due)/i
+                ]
+            };
+
+            // Analyze each line
+            html += '<h3>Line-by-Line Analysis:</h3>';
+            lines.forEach((line, idx) => {
+                const sectionClass = line.normalizedY < 0.3 ? 'top-section' : 
+                                   line.normalizedY > 0.7 ? 'bottom-section' : 'middle-section';
+                
+                html += `<div class="line-item ${sectionClass}">`;
+                html += `<span class="position-info">[${idx} Y:${line.normalizedY.toFixed(2)}]</span> `;
+                
+                let text = line.text;
+                let matches = [];
+                
+                // Check for pattern matches
+                Object.entries(patterns).forEach(([field, fieldPatterns]) => {
+                    fieldPatterns.forEach(pattern => {
+                        if (pattern.test(line.text)) {
+                            matches.push(field);
+                        }
+                    });
+                });
+                
+                html += text;
+                
+                // Add match indicators
+                matches.forEach(match => {
+                    html += ` <span class="field-match ${match}-match">${match.toUpperCase()}</span>`;
+                });
+                
+                html += '</div>';
+            });
+
+            // Pattern analysis
+            html += '<div class="pattern-analysis">';
+            html += '<h3>Key Findings:</h3>';
+            
+            // Find potential vendor
+            html += '<h4>Potential Vendor:</h4>';
+            const vendorCandidates = [];
+            lines.forEach(line => {
+                if (line.normalizedY < 0.3) {
+                    patterns.vendor.forEach(pattern => {
+                        if (pattern.test(line.text)) {
+                            vendorCandidates.push({
+                                text: line.text,
+                                y: line.normalizedY,
+                                reason: pattern.toString()
+                            });
+                        }
+                    });
+                }
+            });
+            
+            if (vendorCandidates.length > 0) {
+                vendorCandidates.forEach(v => {
+                    html += `<div>• "${v.text}" (Y: ${v.y.toFixed(2)})</div>`;
+                });
+            } else {
+                html += '<div>No clear vendor pattern found in top 30%</div>';
+            }
+
+            // Find invoice numbers
+            html += '<h4>Potential Invoice Numbers:</h4>';
+            const invoiceNumbers = [];
+            lines.forEach(line => {
+                const match = line.text.match(/(Invoice|Order|Receipt|Transaction|Reference|Claim|Payment|Check)\s*(Number|No\.?|#|ID)?\s*:?\s*([A-Z0-9][-A-Z0-9\/]*)/i);
+                if (match) {
+                    invoiceNumbers.push({
+                        label: match[1],
+                        number: match[3],
+                        fullText: line.text,
+                        y: line.normalizedY
+                    });
+                }
+            });
+            
+            invoiceNumbers.forEach(inv => {
+                html += `<div>• ${inv.label}: "${inv.number}" from "${inv.fullText}"</div>`;
+            });
+
+            // Show what vendorByIsolation would pick
+            html += '<h4>What vendorByIsolation() would pick:</h4>';
+            lines.forEach(line => {
+                if (line.normalizedY < 0.3 && 
+                    line.text.length > 5 && 
+                    line.text.length < 60 && 
+                    /[A-Z]/.test(line.text)) {
+                    html += `<div class="highlight">• "${line.text}" (isolated line in top 30%)</div>`;
+                }
+            });
+
+            html += '</div>';
+            html += '</div>';
+            
+            resultsDiv.innerHTML = html;
+        }
+    </script>
+</body>
+</html>

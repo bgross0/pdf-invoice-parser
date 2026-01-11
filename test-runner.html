@@ -1,0 +1,1101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PDF Parser Test Runner</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            max-width: 1400px;
+            margin: 20px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 20px rgba(0,0,0,0.1);
+        }
+        h1 { color: #333; }
+        .controls {
+            margin: 20px 0;
+            padding: 20px;
+            background: #f0f0f0;
+            border-radius: 8px;
+        }
+        .test-results {
+            margin-top: 30px;
+        }
+        .pdf-result {
+            margin: 20px 0;
+            padding: 20px;
+            border-radius: 8px;
+            border: 2px solid #ddd;
+        }
+        .pdf-result.success {
+            border-color: #4CAF50;
+            background: #f1f8f4;
+        }
+        .pdf-result.partial {
+            border-color: #ff9800;
+            background: #fff8e1;
+        }
+        .pdf-result.failure {
+            border-color: #f44336;
+            background: #ffebee;
+        }
+        .field-row {
+            display: grid;
+            grid-template-columns: 150px 300px 100px auto;
+            gap: 15px;
+            margin: 10px 0;
+            padding: 8px;
+            background: white;
+            border-radius: 4px;
+        }
+        .field-name {
+            font-weight: bold;
+        }
+        .field-value {
+            font-family: monospace;
+            color: #2e7d32;
+        }
+        .field-value.missing {
+            color: #f44336;
+            font-style: italic;
+        }
+        .confidence {
+            text-align: center;
+            font-size: 14px;
+        }
+        .validation {
+            font-size: 14px;
+        }
+        .validation.valid {
+            color: #4CAF50;
+        }
+        .validation.invalid {
+            color: #f44336;
+        }
+        .summary {
+            margin: 30px 0;
+            padding: 20px;
+            background: #e3f2fd;
+            border-radius: 8px;
+        }
+        .summary-grid {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 20px;
+            margin-top: 15px;
+        }
+        .summary-stat {
+            text-align: center;
+            padding: 15px;
+            background: white;
+            border-radius: 8px;
+        }
+        .summary-stat h3 {
+            margin: 0;
+            font-size: 32px;
+            color: #333;
+        }
+        .summary-stat p {
+            margin: 5px 0 0 0;
+            color: #666;
+        }
+        .detailed-log {
+            margin-top: 10px;
+            padding: 10px;
+            background: #f5f5f5;
+            border-radius: 4px;
+            font-size: 12px;
+            max-height: 200px;
+            overflow-y: auto;
+        }
+        .patterns-found {
+            margin-top: 30px;
+            padding: 20px;
+            background: #f0f0f0;
+            border-radius: 8px;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 10px;
+        }
+        th, td {
+            padding: 8px;
+            text-align: left;
+            border-bottom: 1px solid #ddd;
+        }
+        th {
+            background: #e0e0e0;
+            font-weight: bold;
+        }
+        .export-btn {
+            background: #2196F3;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 16px;
+        }
+        .export-btn:hover {
+            background: #1976D2;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🧪 PDF Parser Test Runner</h1>
+        
+        <div class="controls">
+            <input type="file" id="fileInput" accept=".pdf" multiple webkitdirectory>
+            <button onclick="runAllTests()">Run Tests on All PDFs</button>
+            <button onclick="exportResults()" class="export-btn" style="display:none;" id="exportBtn">Export Results as JSON</button>
+        </div>
+        
+        <div id="summary" class="summary" style="display:none;">
+            <h2>Test Summary</h2>
+            <div class="summary-grid">
+                <div class="summary-stat">
+                    <h3 id="totalFiles">0</h3>
+                    <p>Total Files</p>
+                </div>
+                <div class="summary-stat">
+                    <h3 id="successRate">0%</h3>
+                    <p>Success Rate</p>
+                </div>
+                <div class="summary-stat">
+                    <h3 id="avgConfidence">0%</h3>
+                    <p>Avg Confidence</p>
+                </div>
+                <div class="summary-stat">
+                    <h3 id="commonIssues">0</h3>
+                    <p>Common Issues</p>
+                </div>
+            </div>
+        </div>
+        
+        <div id="results" class="test-results"></div>
+        
+        <div id="patterns" class="patterns-found" style="display:none;">
+            <h2>Pattern Analysis</h2>
+            <div id="patternTables"></div>
+        </div>
+    </div>
+
+    <script>
+        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+        
+        // Copy the FixedRobustParser class from fixed-robust-parser.html
+        class FixedRobustParser {
+            constructor() {
+                this.strategies = {
+                    vendor: [
+                        this.vendorByBusinessSuffix.bind(this),
+                        this.vendorByCapitalization.bind(this),
+                        this.vendorByIsolation.bind(this),
+                        this.vendorByFontSize.bind(this)
+                    ],
+                    invoiceNumber: [
+                        this.invoiceByExplicitLabel.bind(this),
+                        this.invoiceByPattern.bind(this),
+                        this.invoiceByPosition.bind(this)
+                    ],
+                    date: [
+                        this.dateByLabel.bind(this),
+                        this.dateByMultipleFormats.bind(this),
+                        this.dateByContext.bind(this)
+                    ],
+                    total: [
+                        this.totalByExplicitLabel.bind(this),
+                        this.totalByPosition.bind(this),
+                        this.totalByLargestAmount.bind(this),
+                        this.totalByLineItems.bind(this)
+                    ]
+                };
+            }
+            
+            async parse(pdf) {
+                const pages = await this.extractAllText(pdf);
+                const structure = this.analyzeStructure(pages);
+                const results = this.extractFieldsWithStrategies(structure);
+                const validation = this.validateResults(results);
+                results.validation = validation;
+                return results;
+            }
+            
+            async extractAllText(pdf) {
+                const pages = [];
+                for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
+                    const page = await pdf.getPage(pageNum);
+                    const viewport = page.getViewport({ scale: 1.0 });
+                    const textContent = await page.getTextContent();
+                    
+                    const items = textContent.items
+                        .filter(item => item.str && item.str.trim())
+                        .map(item => ({
+                            text: item.str,
+                            x: Math.round(item.transform[4]),
+                            y: Math.round(viewport.height - item.transform[5]),
+                            width: item.width || 0,
+                            height: item.height || 0
+                        }));
+                    
+                    pages.push({
+                        num: pageNum,
+                        width: viewport.width,
+                        height: viewport.height,
+                        items: items
+                    });
+                }
+                return pages;
+            }
+            
+            analyzeStructure(pages) {
+                const lines = [];
+                const debug = [];
+                
+                for (const page of pages) {
+                    const lineMap = new Map();
+                    
+                    for (const item of page.items) {
+                        const lineY = Math.round(item.y / 5) * 5;
+                        if (!lineMap.has(lineY)) {
+                            lineMap.set(lineY, []);
+                        }
+                        lineMap.get(lineY).push(item);
+                    }
+                    
+                    const pageLines = Array.from(lineMap.entries())
+                        .sort((a, b) => a[0] - b[0])
+                        .map(([y, items]) => {
+                            items.sort((a, b) => a.x - b.x);
+                            
+                            const blocks = [];
+                            let currentBlock = [items[0]];
+                            
+                            for (let i = 1; i < items.length; i++) {
+                                const gap = items[i].x - (items[i-1].x + items[i-1].width);
+                                
+                                if (gap > 20) {
+                                    blocks.push({
+                                        text: currentBlock.map(item => item.text).join(' '),
+                                        x: currentBlock[0].x,
+                                        y: y,
+                                        items: currentBlock
+                                    });
+                                    currentBlock = [items[i]];
+                                } else {
+                                    currentBlock.push(items[i]);
+                                }
+                            }
+                            
+                            blocks.push({
+                                text: currentBlock.map(item => item.text).join(' '),
+                                x: currentBlock[0].x,
+                                y: y,
+                                items: currentBlock
+                            });
+                            
+                            return {
+                                y: y,
+                                blocks: blocks,
+                                fullText: items.map(item => item.text).join(' ')
+                            };
+                        });
+                    
+                    lines.push(...pageLines);
+                }
+                
+                if (lines.length > 0) {
+                    const minY = Math.min(...lines.map(l => l.y));
+                    const maxY = Math.max(...lines.map(l => l.y));
+                    const range = maxY - minY || 1;
+                    
+                    lines.forEach(line => {
+                        line.normalizedY = (line.y - minY) / range;
+                        line.isTop = line.normalizedY < 0.3;
+                        line.isBottom = line.normalizedY > 0.7;
+                    });
+                }
+                
+                return { lines, debug };
+            }
+            
+            extractFieldsWithStrategies(structure) {
+                const results = {
+                    vendor: null,
+                    invoiceNumber: null,
+                    date: null,
+                    total: null,
+                    confidence: {},
+                    debug: [],
+                    candidates: {}
+                };
+                
+                for (const [field, strategies] of Object.entries(this.strategies)) {
+                    const candidates = [];
+                    
+                    for (const strategy of strategies) {
+                        try {
+                            const stratCandidates = strategy(structure);
+                            candidates.push(...stratCandidates);
+                        } catch (e) {
+                            results.debug.push(`Error in ${strategy.name}: ${e.message}`);
+                        }
+                    }
+                    
+                    candidates.sort((a, b) => b.score - a.score);
+                    results.candidates[field] = candidates;
+                    
+                    if (candidates.length > 0 && candidates[0].score > 0) {
+                        results[field] = candidates[0].value;
+                        results.confidence[field] = candidates[0].score / 100;
+                        results.debug.push(`${field}: Selected "${candidates[0].value}" (${candidates[0].score}% - ${candidates[0].source})`);
+                    }
+                }
+                
+                if (results.vendor) {
+                    results.vendor = this.cleanVendorName(results.vendor);
+                }
+                
+                return results;
+            }
+            
+            // Include all strategy methods from fixed-robust-parser.html
+            vendorByBusinessSuffix(structure) {
+                const candidates = [];
+                const suffixPattern = /\b(Inc\.?|LLC|Ltd\.?|Corp\.?|Corporation|Company|Co\.?|Services|Solutions|Group|Partners|Associates|Insurance|Agency|Automotive|Auto|Motors|Garage|Shop|Center|Clinic|Medical|Health)\b/i;
+                
+                for (const line of structure.lines.filter(l => l.isTop)) {
+                    for (const block of line.blocks) {
+                        const text = block.text.trim();
+                        if (suffixPattern.test(text) && text.length < 100) {
+                            candidates.push({
+                                value: text,
+                                score: 90,
+                                source: 'business suffix',
+                                position: line.normalizedY
+                            });
+                        }
+                    }
+                }
+                return candidates;
+            }
+            
+            vendorByCapitalization(structure) {
+                const candidates = [];
+                const namePattern = /^[A-Z][a-zA-Z]+(\s+(&|and|AND)\s+)?[A-Z][a-zA-Z]+/;
+                
+                for (const line of structure.lines.filter(l => l.isTop)) {
+                    for (const block of line.blocks) {
+                        const text = block.text.trim();
+                        if (namePattern.test(text) && text.length > 5 && text.length < 60) {
+                            if (!/^(INVOICE|RECEIPT|BILL|STATEMENT|TAX|DATE|PAGE|PAYMENT)$/i.test(text)) {
+                                candidates.push({
+                                    value: text,
+                                    score: 70,
+                                    source: 'capitalization pattern',
+                                    position: line.normalizedY
+                                });
+                            }
+                        }
+                    }
+                }
+                return candidates;
+            }
+            
+            vendorByIsolation(structure) {
+                const candidates = [];
+                for (const line of structure.lines.filter(l => l.isTop && l.blocks.length === 1)) {
+                    const text = line.blocks[0].text.trim();
+                    if (text.length > 5 && text.length < 60 && /[A-Z]/.test(text)) {
+                        candidates.push({
+                            value: text,
+                            score: 65,
+                            source: 'isolated line',
+                            position: line.normalizedY
+                        });
+                    }
+                }
+                return candidates;
+            }
+            
+            vendorByFontSize(structure) {
+                return [];
+            }
+            
+            invoiceByExplicitLabel(structure) {
+                const candidates = [];
+                const patterns = [
+                    /Invoice\s*#\s*:?\s*([A-Z0-9][-A-Z0-9\/]*)/i,
+                    /Invoice\s*Number\s*:?\s*([A-Z0-9][-A-Z0-9\/]*)/i,
+                    /Invoice\s*No\.?\s*:?\s*([A-Z0-9][-A-Z0-9\/]*)/i,
+                    /Inv\s*#\s*:?\s*([A-Z0-9][-A-Z0-9\/]*)/i,
+                    /Order\s*#\s*:?\s*([A-Z0-9][-A-Z0-9\/]*)/i,
+                    /Order\s*Number\s*:?\s*([A-Z0-9][-A-Z0-9\/]*)/i,
+                    /Receipt\s*#\s*:?\s*([A-Z0-9][-A-Z0-9\/]*)/i,
+                    /Receipt\s*Number\s*:?\s*([A-Z0-9][-A-Z0-9\/]*)/i,
+                    /Transaction\s*#\s*:?\s*([A-Z0-9][-A-Z0-9\/]*)/i,
+                    /Trans\s*#\s*:?\s*([A-Z0-9][-A-Z0-9\/]*)/i,
+                    /Reference\s*#\s*:?\s*([A-Z0-9][-A-Z0-9\/]*)/i,
+                    /Ref\s*#\s*:?\s*([A-Z0-9][-A-Z0-9\/]*)/i,
+                    /Claim\s*#\s*:?\s*([A-Z0-9][-A-Z0-9\/]*)/i,
+                    /Payment\s*#\s*:?\s*([A-Z0-9][-A-Z0-9\/]*)/i,
+                    /Check\s*#\s*:?\s*([A-Z0-9][-A-Z0-9\/]*)/i
+                ];
+                
+                for (const line of structure.lines) {
+                    for (const pattern of patterns) {
+                        const match = line.fullText.match(pattern);
+                        if (match) {
+                            let invNum = match[1].trim();
+                            invNum = invNum.replace(/\s*\d{1,2}[\/\-]\d{1,2}[\/\-]\d{2,4}.*$/, '');
+                            invNum = invNum.replace(/[:.]$/, '');
+                            if (invNum.length >= 1) {
+                                candidates.push({
+                                    value: invNum,
+                                    score: 95,
+                                    source: 'explicit label',
+                                    position: line.normalizedY
+                                });
+                            }
+                        }
+                    }
+                }
+                return candidates;
+            }
+            
+            invoiceByPattern(structure) {
+                const candidates = [];
+                const patterns = [
+                    /\b([A-Z]{2,3}-\d{3,})\b/,
+                    /\b(\d{2}-\d{3,})\b/,
+                    /\b([A-Z]\d{4,})\b/,
+                    /\b(\d{6,})\b/,
+                    /\b([A-Z0-9]{2,}-[A-Z0-9]{2,})\b/,
+                    /\b(\d{4,}[A-Z]{1,3})\b/
+                ];
+                
+                for (const line of structure.lines.filter(l => l.normalizedY < 0.5)) {
+                    for (const pattern of patterns) {
+                        const matches = line.fullText.match(pattern);
+                        if (matches) {
+                            candidates.push({
+                                value: matches[1],
+                                score: 70,
+                                source: 'number pattern',
+                                position: line.normalizedY
+                            });
+                        }
+                    }
+                }
+                return candidates;
+            }
+            
+            invoiceByPosition(structure) {
+                const candidates = [];
+                for (const line of structure.lines.filter(l => l.normalizedY < 0.3)) {
+                    for (const block of line.blocks) {
+                        if (block.x > 300) {
+                            const match = block.text.match(/\b([A-Z0-9]{3,}[-\/]?[A-Z0-9]+)\b/);
+                            if (match) {
+                                candidates.push({
+                                    value: match[1],
+                                    score: 60,
+                                    source: 'position (top-right)',
+                                    position: line.normalizedY
+                                });
+                            }
+                        }
+                    }
+                }
+                return candidates;
+            }
+            
+            dateByLabel(structure) {
+                const candidates = [];
+                const datePatterns = [
+                    /(\d{1,2})[\/\-\.](\d{1,2})[\/\-\.](\d{2,4})/,
+                    /(\d{4})[\/\-\.](\d{1,2})[\/\-\.](\d{1,2})/
+                ];
+                
+                for (const line of structure.lines) {
+                    if (/\b(DATE|DATED|Invoice Date|Bill Date|Payment Date|Service Date|Date of Service|DOS|Effective Date|Issue Date|Issued|Check Date|Process Date|Transaction Date)\b/i.test(line.fullText)) {
+                        for (const pattern of datePatterns) {
+                            const match = line.fullText.match(pattern);
+                            if (match) {
+                                candidates.push({
+                                    value: this.normalizeDate(match[0]),
+                                    score: 90,
+                                    source: 'labeled date',
+                                    position: line.normalizedY
+                                });
+                            }
+                        }
+                    }
+                }
+                return candidates;
+            }
+            
+            dateByMultipleFormats(structure) {
+                const candidates = [];
+                const formats = [
+                    { pattern: /\b(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})\b/, score: 80 },
+                    { pattern: /\b(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})\b/, score: 85 },
+                    { pattern: /\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+(\d{1,2}),?\s+(\d{4})\b/i, score: 85 },
+                    { pattern: /\b(January|February|March|April|May|June|July|August|September|October|November|December)\s+(\d{1,2}),?\s+(\d{4})\b/i, score: 85 },
+                    { pattern: /\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec|January|February|March|April|May|June|July|August|September|October|November|December)\s+(\d{1,2})\s+(\d{4})\b/i, score: 85 },
+                    { pattern: /\b(\d{1,2})\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec|January|February|March|April|May|June|July|August|September|October|November|December)\s+(\d{4})\b/i, score: 85 },
+                    { pattern: /\b(\d{1,2})\.(\d{1,2})\.(\d{2,4})\b/, score: 80 }
+                ];
+                
+                for (const line of structure.lines) {
+                    for (const format of formats) {
+                        const matches = line.fullText.matchAll(new RegExp(format.pattern, 'g'));
+                        for (const match of matches) {
+                            candidates.push({
+                                value: this.normalizeDate(match[0]),
+                                score: format.score,
+                                source: 'date format',
+                                position: line.normalizedY
+                            });
+                        }
+                    }
+                }
+                return candidates;
+            }
+            
+            dateByContext(structure) {
+                const candidates = [];
+                const contextKeywords = /\b(issued|created|prepared|due|payment|invoice|bill|service|effective|check|process|claim|date)\b/i;
+                
+                for (let i = 0; i < structure.lines.length; i++) {
+                    const line = structure.lines[i];
+                    if (contextKeywords.test(line.fullText)) {
+                        for (let j = Math.max(0, i - 1); j < Math.min(i + 3, structure.lines.length); j++) {
+                            const checkLine = structure.lines[j];
+                            const datePatterns = [
+                                /\b(\d{1,2}[\/\-\.]\d{1,2}[\/\-\.]\d{2,4})\b/,
+                                /\b(\d{4}[\/\-\.]\d{1,2}[\/\-\.]\d{1,2})\b/,
+                                /\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{1,2},?\s+\d{4}\b/i,
+                                /\b\d{1,2}\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{4}\b/i
+                            ];
+                            
+                            for (const pattern of datePatterns) {
+                                const dateMatch = checkLine.fullText.match(pattern);
+                                if (dateMatch) {
+                                    candidates.push({
+                                        value: this.normalizeDate(dateMatch[0]),
+                                        score: 75,
+                                        source: 'near context keyword',
+                                        position: checkLine.normalizedY
+                                    });
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+                return candidates;
+            }
+            
+            totalByExplicitLabel(structure) {
+                const candidates = [];
+                const totalPatterns = [
+                    /\b(?:TOTAL|Total|GRAND\s*TOTAL|AMOUNT\s*DUE|BALANCE\s*DUE)\s*:?\s*\$?\s*([\d,]+\.?\d{0,2})/i,
+                    /\$\s*([\d,]+\.?\d{0,2})\s*(?:TOTAL|Total)/i,
+                    /\b(?:PAYMENT|Payment|AMOUNT\s*PAID|PAID)\s*:?\s*\$?\s*([\d,]+\.?\d{0,2})/i,
+                    /\b(?:Subtotal|Sub\s*Total)\s*:?\s*\$?\s*([\d,]+\.?\d{0,2})/i,
+                    /\b(?:Amount|AMOUNT)\s*:?\s*\$?\s*([\d,]+\.?\d{0,2})/i,
+                    /\b(?:Sale|SALE)\s*(?:Total|TOTAL)?\s*:?\s*\$?\s*([\d,]+\.?\d{0,2})/i,
+                    /\b(?:You\s*Pay|Please\s*Pay|Pay\s*This\s*Amount)\s*:?\s*\$?\s*([\d,]+\.?\d{0,2})/i,
+                    /\b(?:Balance|BALANCE)\s*:?\s*\$?\s*([\d,]+\.?\d{0,2})/i,
+                    /\b(?:Net|NET)\s*(?:Amount|AMOUNT)?\s*:?\s*\$?\s*([\d,]+\.?\d{0,2})/i
+                ];
+                
+                for (const line of structure.lines) {
+                    for (const pattern of totalPatterns) {
+                        const match = line.fullText.match(pattern);
+                        if (match) {
+                            const amount = parseFloat(match[1].replace(/,/g, ''));
+                            if (amount > 0) {
+                                const positionBonus = line.normalizedY > 0.5 ? 10 : 0;
+                                candidates.push({
+                                    value: amount,
+                                    score: 85 + positionBonus,
+                                    source: 'explicit total label',
+                                    position: line.normalizedY
+                                });
+                            }
+                        }
+                    }
+                }
+                return candidates;
+            }
+            
+            totalByPosition(structure) {
+                const candidates = [];
+                const currencyPatterns = [
+                    /\$\s*([\d,]+\.?\d{0,2})/g,
+                    /USD\s*([\d,]+\.?\d{0,2})/gi,
+                    /([\d,]+\.?\d{0,2})\s*(?:USD|dollars?)/gi
+                ];
+                
+                for (const line of structure.lines) {
+                    for (const pattern of currencyPatterns) {
+                        const matches = line.fullText.matchAll(new RegExp(pattern));
+                        for (const match of matches) {
+                            const amount = parseFloat((match[1] || match[0]).replace(/[,$]/g, ''));
+                            if (amount > 0) {
+                                let score = 40;
+                                if (line.normalizedY > 0.7) score = 70;
+                                else if (line.normalizedY > 0.5) score = 60;
+                                else if (line.normalizedY > 0.3) score = 50;
+                                
+                                candidates.push({
+                                    value: amount,
+                                    score: score,
+                                    source: `position (Y: ${line.normalizedY.toFixed(2)})`,
+                                    position: line.normalizedY
+                                });
+                            }
+                        }
+                    }
+                }
+                return candidates;
+            }
+            
+            totalByLargestAmount(structure) {
+                const candidates = [];
+                const amounts = [];
+                
+                const currencyPatterns = [
+                    /\$\s*([\d,]+\.?\d{0,2})/g,
+                    /USD\s*([\d,]+\.?\d{0,2})/gi,
+                    /([\d,]+\.?\d{0,2})\s*(?:USD|dollars?)/gi
+                ];
+                
+                for (const line of structure.lines) {
+                    for (const pattern of currencyPatterns) {
+                        const matches = line.fullText.matchAll(new RegExp(pattern));
+                        for (const match of matches) {
+                            const amount = parseFloat((match[1] || match[0]).replace(/[,$]/g, ''));
+                            if (amount > 0) {
+                                amounts.push({ 
+                                    amount, 
+                                    position: line.normalizedY, 
+                                    text: line.fullText,
+                                    hasLabel: /total|amount|balance|due|pay/i.test(line.fullText)
+                                });
+                            }
+                        }
+                    }
+                }
+                
+                if (amounts.length > 0) {
+                    amounts.sort((a, b) => b.amount - a.amount);
+                    
+                    for (let i = 0; i < Math.min(3, amounts.length); i++) {
+                        const candidate = amounts[i];
+                        let score = 55 - (i * 10);
+                        
+                        if (candidate.position > 0.7) score += 15;
+                        else if (candidate.position > 0.5) score += 10;
+                        
+                        if (candidate.hasLabel) score += 20;
+                        
+                        candidates.push({
+                            value: candidate.amount,
+                            score: score,
+                            source: `largest amount #${i + 1}`,
+                            position: candidate.position
+                        });
+                    }
+                }
+                return candidates;
+            }
+            
+            totalByLineItems(structure) {
+                return [];
+            }
+            
+            validateResults(results) {
+                const issues = [];
+                
+                if (results.date) {
+                    const dateObj = new Date(results.date);
+                    if (dateObj > new Date()) {
+                        issues.push({ field: 'date', issue: 'Date is in the future' });
+                    }
+                    if (dateObj < new Date('2000-01-01')) {
+                        issues.push({ field: 'date', issue: 'Date seems too old' });
+                    }
+                }
+                
+                if (results.invoiceNumber) {
+                    if (results.invoiceNumber.length < 2) {
+                        issues.push({ field: 'invoiceNumber', issue: 'Invoice number too short' });
+                    }
+                    if (!/[0-9]/.test(results.invoiceNumber)) {
+                        issues.push({ field: 'invoiceNumber', issue: 'Invoice number contains no digits' });
+                    }
+                }
+                
+                if (results.total) {
+                    if (results.total < 0) {
+                        issues.push({ field: 'total', issue: 'Total amount is negative' });
+                    }
+                    if (results.total > 1000000) {
+                        issues.push({ field: 'total', issue: 'Total amount seems unusually high' });
+                    }
+                }
+                
+                if (results.vendor) {
+                    if (results.vendor.length < 3) {
+                        issues.push({ field: 'vendor', issue: 'Vendor name too short' });
+                    }
+                    if (/^\d+$/.test(results.vendor)) {
+                        issues.push({ field: 'vendor', issue: 'Vendor name is only numbers' });
+                    }
+                }
+                
+                return issues;
+            }
+            
+            cleanVendorName(vendor) {
+                return vendor
+                    .replace(/[\(\[]?\d{3}[\)\]]?[\s\-\.]?\d{3}[\s\-\.]?\d{4}.*$/, '')
+                    .replace(/\S+@\S+\.\S+.*$/, '')
+                    .replace(/https?:\/\/\S+/gi, '')
+                    .trim();
+            }
+            
+            normalizeDate(dateStr) {
+                return dateStr.replace(/(\d{1,2}[\/\-]\d{1,2}[\/\-])(\d{2})$/, (match, prefix, year) => {
+                    const y = parseInt(year);
+                    return prefix + (y < 50 ? '20' + year : '19' + year);
+                });
+            }
+        }
+        
+        // Test runner logic
+        let allResults = [];
+        
+        async function runAllTests() {
+            const fileInput = document.getElementById('fileInput');
+            const files = Array.from(fileInput.files).filter(f => f.name.endsWith('.pdf'));
+            
+            if (files.length === 0) {
+                alert('Please select a folder containing PDF files');
+                return;
+            }
+            
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '<h2>Processing PDFs...</h2>';
+            
+            allResults = [];
+            const parser = new FixedRobustParser();
+            
+            for (const file of files) {
+                try {
+                    const arrayBuffer = await file.arrayBuffer();
+                    const pdf = await pdfjsLib.getDocument(arrayBuffer).promise;
+                    const results = await parser.parse(pdf);
+                    
+                    // Analyze logical correctness
+                    const analysis = analyzeResults(results, file.name);
+                    
+                    allResults.push({
+                        fileName: file.name,
+                        results: results,
+                        analysis: analysis,
+                        success: analysis.overallSuccess
+                    });
+                    
+                } catch (error) {
+                    allResults.push({
+                        fileName: file.name,
+                        error: error.message,
+                        success: false
+                    });
+                }
+            }
+            
+            displayResults();
+            displaySummary();
+            displayPatterns();
+            
+            document.getElementById('exportBtn').style.display = 'inline-block';
+        }
+        
+        function analyzeResults(results, fileName) {
+            const analysis = {
+                fieldsFound: 0,
+                fieldsValid: 0,
+                issues: [],
+                overallSuccess: false
+            };
+            
+            // Check if fields were found
+            const fields = ['vendor', 'invoiceNumber', 'date', 'total'];
+            for (const field of fields) {
+                if (results[field]) {
+                    analysis.fieldsFound++;
+                    
+                    // Validate field logic
+                    const validation = validateField(field, results[field], results.confidence[field]);
+                    if (validation.valid) {
+                        analysis.fieldsValid++;
+                    } else {
+                        analysis.issues.push(validation.issue);
+                    }
+                }
+            }
+            
+            // Additional validation from parser
+            if (results.validation && results.validation.length > 0) {
+                analysis.issues.push(...results.validation.map(v => `${v.field}: ${v.issue}`));
+            }
+            
+            // Determine overall success
+            analysis.overallSuccess = analysis.fieldsFound === 4 && analysis.fieldsValid === 4;
+            
+            return analysis;
+        }
+        
+        function validateField(field, value, confidence) {
+            // Field-specific validation logic
+            switch (field) {
+                case 'vendor':
+                    if (!value || value.length < 3) {
+                        return { valid: false, issue: 'Vendor name too short' };
+                    }
+                    if (confidence < 0.5) {
+                        return { valid: false, issue: 'Low confidence vendor extraction' };
+                    }
+                    break;
+                    
+                case 'invoiceNumber':
+                    if (!value || !value.match(/[0-9]/)) {
+                        return { valid: false, issue: 'Invoice number missing digits' };
+                    }
+                    break;
+                    
+                case 'date':
+                    // Handle DD-MM-YYYY format
+                    let dateObj;
+                    if (value.match(/^\d{2}-\d{2}-\d{4}$/)) {
+                        const [day, month, year] = value.split('-');
+                        dateObj = new Date(`${year}-${month}-${day}`);
+                    } else {
+                        dateObj = new Date(value);
+                    }
+                    
+                    if (isNaN(dateObj.getTime())) {
+                        return { valid: false, issue: 'Invalid date format' };
+                    }
+                    if (dateObj > new Date()) {
+                        return { valid: false, issue: 'Future date detected' };
+                    }
+                    break;
+                    
+                case 'total':
+                    if (typeof value !== 'number' || value <= 0) {
+                        return { valid: false, issue: 'Invalid total amount' };
+                    }
+                    if (confidence < 0.5) {
+                        return { valid: false, issue: 'Low confidence total extraction' };
+                    }
+                    break;
+            }
+            
+            return { valid: true };
+        }
+        
+        function displayResults() {
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '<h2>Test Results</h2>';
+            
+            for (const result of allResults) {
+                const status = result.success ? 'success' : 
+                              (result.analysis && result.analysis.fieldsFound > 2) ? 'partial' : 'failure';
+                
+                const resultDiv = document.createElement('div');
+                resultDiv.className = `pdf-result ${status}`;
+                
+                let html = `<h3>${result.fileName}</h3>`;
+                
+                if (result.error) {
+                    html += `<p style="color: red;">Error: ${result.error}</p>`;
+                } else {
+                    const r = result.results;
+                    
+                    // Display extracted fields
+                    const fields = [
+                        { name: 'Vendor', value: r.vendor, confidence: r.confidence.vendor },
+                        { name: 'Invoice #', value: r.invoiceNumber, confidence: r.confidence.invoiceNumber },
+                        { name: 'Date', value: r.date, confidence: r.confidence.date },
+                        { name: 'Total', value: r.total, confidence: r.confidence.total }
+                    ];
+                    
+                    for (const field of fields) {
+                        html += '<div class="field-row">';
+                        html += `<div class="field-name">${field.name}:</div>`;
+                        html += `<div class="field-value ${field.value ? '' : 'missing'}">${field.value || 'NOT FOUND'}</div>`;
+                        html += `<div class="confidence">${field.confidence ? Math.round(field.confidence * 100) + '%' : 'N/A'}</div>`;
+                        
+                        // Validation status
+                        const validation = validateField(field.name.toLowerCase().replace(/[^a-z]/g, ''), field.value, field.confidence);
+                        html += `<div class="validation ${validation.valid ? 'valid' : 'invalid'}">`;
+                        html += validation.valid ? '✓ Valid' : `✗ ${validation.issue || 'Invalid'}`;
+                        html += '</div>';
+                        html += '</div>';
+                    }
+                    
+                    // Analysis summary
+                    if (result.analysis) {
+                        html += `<p style="margin-top: 15px;"><strong>Analysis:</strong> `;
+                        html += `${result.analysis.fieldsFound}/4 fields found, `;
+                        html += `${result.analysis.fieldsValid}/4 valid`;
+                        if (result.analysis.issues.length > 0) {
+                            html += `<br>Issues: ${result.analysis.issues.join(', ')}`;
+                        }
+                        html += '</p>';
+                    }
+                    
+                    // Debug information
+                    if (r.debug && r.debug.length > 0) {
+                        html += '<details>';
+                        html += '<summary>Debug Log</summary>';
+                        html += '<div class="detailed-log">';
+                        html += r.debug.join('\n');
+                        html += '</div>';
+                        html += '</details>';
+                    }
+                }
+                
+                resultDiv.innerHTML = html;
+                resultsDiv.appendChild(resultDiv);
+            }
+        }
+        
+        function displaySummary() {
+            const summaryDiv = document.getElementById('summary');
+            summaryDiv.style.display = 'block';
+            
+            const total = allResults.length;
+            const successful = allResults.filter(r => r.success).length;
+            const avgConfidence = allResults
+                .filter(r => r.results)
+                .reduce((sum, r) => {
+                    const confidences = Object.values(r.results.confidence).filter(c => c > 0);
+                    return sum + (confidences.reduce((a, b) => a + b, 0) / confidences.length || 0);
+                }, 0) / (allResults.filter(r => r.results).length || 1);
+            
+            const allIssues = allResults
+                .filter(r => r.analysis && r.analysis.issues.length > 0)
+                .flatMap(r => r.analysis.issues);
+            const uniqueIssues = [...new Set(allIssues)].length;
+            
+            document.getElementById('totalFiles').textContent = total;
+            document.getElementById('successRate').textContent = Math.round((successful / total) * 100) + '%';
+            document.getElementById('avgConfidence').textContent = Math.round(avgConfidence * 100) + '%';
+            document.getElementById('commonIssues').textContent = uniqueIssues;
+        }
+        
+        function displayPatterns() {
+            const patternsDiv = document.getElementById('patterns');
+            const tablesDiv = document.getElementById('patternTables');
+            
+            // Analyze patterns across all results
+            const vendorPatterns = {};
+            const invoicePatterns = {};
+            const totalPatterns = {};
+            
+            allResults.forEach(result => {
+                if (result.results && result.results.candidates) {
+                    // Analyze vendor patterns
+                    if (result.results.candidates.vendor) {
+                        result.results.candidates.vendor.forEach(c => {
+                            if (!vendorPatterns[c.source]) vendorPatterns[c.source] = 0;
+                            vendorPatterns[c.source]++;
+                        });
+                    }
+                    
+                    // Analyze invoice patterns
+                    if (result.results.candidates.invoiceNumber) {
+                        result.results.candidates.invoiceNumber.forEach(c => {
+                            if (!invoicePatterns[c.source]) invoicePatterns[c.source] = 0;
+                            invoicePatterns[c.source]++;
+                        });
+                    }
+                    
+                    // Analyze total patterns
+                    if (result.results.candidates.total) {
+                        result.results.candidates.total.forEach(c => {
+                            if (!totalPatterns[c.source]) totalPatterns[c.source] = 0;
+                            totalPatterns[c.source]++;
+                        });
+                    }
+                }
+            });
+            
+            // Display pattern tables
+            let html = '';
+            
+            html += '<h3>Vendor Extraction Patterns</h3>';
+            html += createPatternTable(vendorPatterns);
+            
+            html += '<h3>Invoice Number Extraction Patterns</h3>';
+            html += createPatternTable(invoicePatterns);
+            
+            html += '<h3>Total Amount Extraction Patterns</h3>';
+            html += createPatternTable(totalPatterns);
+            
+            tablesDiv.innerHTML = html;
+            patternsDiv.style.display = 'block';
+        }
+        
+        function createPatternTable(patterns) {
+            const sorted = Object.entries(patterns).sort((a, b) => b[1] - a[1]);
+            
+            let html = '<table>';
+            html += '<tr><th>Pattern/Strategy</th><th>Occurrences</th></tr>';
+            
+            sorted.forEach(([pattern, count]) => {
+                html += `<tr><td>${pattern}</td><td>${count}</td></tr>`;
+            });
+            
+            html += '</table>';
+            return html;
+        }
+        
+        function exportResults() {
+            const exportData = {
+                testRun: new Date().toISOString(),
+                summary: {
+                    totalFiles: allResults.length,
+                    successful: allResults.filter(r => r.success).length,
+                    failed: allResults.filter(r => !r.success).length
+                },
+                results: allResults
+            };
+            
+            const blob = new Blob([JSON.stringify(exportData, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `pdf-parser-test-results-${new Date().toISOString().split('T')[0]}.json`;
+            a.click();
+        }
+    </script>
+</body>
+</html>

@@ -1,0 +1,278 @@
+/* Modern, clean styles for PDF Parser */
+
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    min-height: 100vh;
+    padding: 20px;
+}
+
+.container {
+    max-width: 900px;
+    margin: 0 auto;
+}
+
+header {
+    text-align: center;
+    color: white;
+    margin-bottom: 40px;
+}
+
+header h1 {
+    font-size: 2.5rem;
+    font-weight: 700;
+    margin-bottom: 8px;
+}
+
+.subtitle {
+    font-size: 1.1rem;
+    opacity: 0.9;
+}
+
+.upload-section {
+    margin-bottom: 30px;
+}
+
+.upload-area {
+    background: white;
+    border: 3px dashed #cbd5e0;
+    border-radius: 16px;
+    padding: 60px 40px;
+    text-align: center;
+    cursor: pointer;
+    transition: all 0.3s ease;
+}
+
+.upload-area:hover {
+    border-color: #667eea;
+    background: #f7fafc;
+    transform: translateY(-2px);
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.1);
+}
+
+.upload-area.dragover {
+    border-color: #48bb78;
+    background: #f0fff4;
+}
+
+.upload-icon {
+    width: 64px;
+    height: 64px;
+    color: #667eea;
+    margin-bottom: 16px;
+}
+
+.upload-text {
+    font-size: 1.25rem;
+    color: #2d3748;
+    margin-bottom: 8px;
+    font-weight: 600;
+}
+
+.upload-hint {
+    font-size: 0.875rem;
+    color: #718096;
+}
+
+.processing {
+    background: white;
+    border-radius: 16px;
+    padding: 60px 40px;
+    text-align: center;
+}
+
+.spinner {
+    display: inline-block;
+    width: 50px;
+    height: 50px;
+    border: 4px solid #e2e8f0;
+    border-top: 4px solid #667eea;
+    border-radius: 50%;
+    animation: spin 1s linear infinite;
+    margin-bottom: 20px;
+}
+
+@keyframes spin {
+    0% { transform: rotate(0deg); }
+    100% { transform: rotate(360deg); }
+}
+
+#processingStatus {
+    color: #4a5568;
+    font-size: 1.1rem;
+}
+
+.results {
+    background: white;
+    border-radius: 16px;
+    padding: 40px;
+    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.15);
+}
+
+.result-header {
+    margin-bottom: 30px;
+    padding-bottom: 20px;
+    border-bottom: 2px solid #e2e8f0;
+}
+
+.result-header h2 {
+    font-size: 1.75rem;
+    color: #2d3748;
+    margin-bottom: 8px;
+}
+
+.filename {
+    color: #718096;
+    font-size: 0.9rem;
+    font-family: 'Courier New', monospace;
+}
+
+.extracted-fields {
+    margin-bottom: 30px;
+}
+
+.field {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 16px 0;
+    border-bottom: 1px solid #e2e8f0;
+}
+
+.field:last-child {
+    border-bottom: none;
+}
+
+.field-label {
+    font-weight: 600;
+    color: #4a5568;
+    font-size: 0.95rem;
+}
+
+.field-content {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.field-value {
+    font-family: 'Courier New', monospace;
+    color: #2d3748;
+    font-size: 1.05rem;
+    font-weight: 500;
+}
+
+.field-value em {
+    color: #a0aec0;
+    font-style: italic;
+}
+
+.confidence {
+    font-size: 0.75rem;
+    padding: 4px 10px;
+    border-radius: 12px;
+    font-weight: 600;
+}
+
+.confidence.high {
+    background: #c6f6d5;
+    color: #22543d;
+}
+
+.confidence.medium {
+    background: #feebc8;
+    color: #7c2d12;
+}
+
+.confidence.low {
+    background: #fed7d7;
+    color: #742a2a;
+}
+
+.validation-issues {
+    background: #fffbeb;
+    border-left: 4px solid #f59e0b;
+    padding: 20px;
+    border-radius: 8px;
+    margin-bottom: 20px;
+}
+
+.validation-issues h3 {
+    color: #92400e;
+    font-size: 1.1rem;
+    margin-bottom: 12px;
+}
+
+.validation-issues ul {
+    list-style: none;
+    color: #78350f;
+}
+
+.validation-issues li {
+    padding: 6px 0;
+}
+
+.debug-section {
+    background: #f7fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    padding: 16px;
+    margin-top: 20px;
+}
+
+.debug-section summary {
+    cursor: pointer;
+    font-weight: 600;
+    color: #4a5568;
+    user-select: none;
+}
+
+.debug-section pre {
+    margin-top: 12px;
+    padding: 16px;
+    background: white;
+    border-radius: 6px;
+    overflow-x: auto;
+    font-size: 0.85rem;
+    color: #2d3748;
+    line-height: 1.6;
+}
+
+.error {
+    background: #fed7d7;
+    border-left: 4px solid #e53e3e;
+    padding: 20px;
+    border-radius: 8px;
+}
+
+.error h3 {
+    color: #742a2a;
+    margin-bottom: 8px;
+}
+
+.error p {
+    color: #9b2c2c;
+}
+
+/* Responsive */
+@media (max-width: 640px) {
+    header h1 {
+        font-size: 2rem;
+    }
+
+    .field {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 8px;
+    }
+
+    .field-content {
+        width: 100%;
+    }
+}
